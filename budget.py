@@ -91,7 +91,7 @@ else:
 
 #%% 
 # set start and end dates for pulling info from ICON
-start = dt.date(2023, 1, 1)
+start = dt.date(2016, 1, 1)
 end   = endb
 print(start, end)
 
@@ -99,7 +99,7 @@ print(start, end)
 interactive = True   # option used to determine function to be used for password
 
 #%%
-icon_refresh = False
+icon_refresh = True
 
 #%% [markdown]
 ## Read Data
@@ -227,9 +227,15 @@ def modit(obj, target='Amount', levels=['InOrOut','L1']):
     return df1
 
 def compare_budget_2026(financials, levels=['InOrOut','L1']):
-    df = pd.merge(modit(financials[years.index(2023)], levels=levels), 
-                  modit(financials[years.index(2024)], levels=levels), how='outer')
+    df = pd.merge(modit(financials[years.index(2019)], levels=levels), 
+                  modit(financials[years.index(2020)], levels=levels), how='outer')
+    df = pd.merge(df, modit(financials[years.index(2021)], levels=levels), how='outer')
+    df = pd.merge(df, modit(financials[years.index(2022)], levels=levels), how='outer')
+    df = pd.merge(df, modit(financials[years.index(2023)], levels=levels), how='outer')
+    df = pd.merge(df, modit(financials[years.index(2024)], levels=levels), how='outer')
     df = pd.merge(df, modit(financials[years.index(2025)], levels=levels), how='outer')
+    df = pd.merge(df, modit(financials[years.index(2023)], target='Budget', levels=levels), how='outer')
+    df = pd.merge(df, modit(financials[years.index(2024)], target='Budget', levels=levels), how='outer')
     df = pd.merge(df, modit(financials[years.index(2025)], target='Budget', levels=levels), how='outer')
     df = pd.merge(df, modit(financials[years.index(2026)], target='Budget', levels=levels), how='outer')
     df.to_csv(os.path.join('output','budget_summary.csv'), index=False)
@@ -369,6 +375,13 @@ filename = 'budget_report_' + str(endb) + '.xlsx'
 path = os.path.join('output', filename)
 my.write_excel(path, table, table_totals, table_totals_summary, 
             actualb, actualc, inconsistencies)
+
+#%%
+filename = 'budget_report_' + str(endb) + '_short.xlsx'
+path = os.path.join('output', filename)
+with pd.ExcelWriter(path, mode='w') as writer:  
+    table.to_excel(writer, sheet_name='data', index=False)
+
 
 ## actualc had the following incorrect in/out wash entries that need to be deleted
 

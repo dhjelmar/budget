@@ -3,7 +3,7 @@ import pandas as pd
 import modules.dollars as dollars
 from modules.query import query
 
-def icon(start, end, interactive):
+def icon(start, end, interactive, debug=False):
     '''
     Import following from IconCMO: Accounts
                                    Register entries between start and end
@@ -112,16 +112,27 @@ def icon(start, end, interactive):
     ## create dataframe from 'register', using 'account_map' to get the account type
     ## create an empty list, fill it, then convert to dataframe
     list1 = []
+    i = 0
     for transaction in register:
-        for line_item in transaction['line_items']:
-            account_type = account_map[line_item['account_id']]
-            if account_type == "Expenditures" or account_type == "Revenues":
-                amount = line_item['credit']
-                if amount == "$0.00":
-                    amount = "-" + line_item['debit']
-                account_name_arr = line_item['account_name'].split(':')
-                account_name = account_name_arr[len(account_name_arr) - 1]
-                list1.append([transaction['date'], account_type, account_name, amount])
+        i = i + 1
+        if debug:
+            print()
+            print('i =',i)
+            print('transaction =',transaction)
+            # if i == 705:
+            #     breakpoint()
+        if isinstance(transaction['line_items'], type(None)):
+            pass
+        else:
+            for line_item in transaction['line_items']:
+                account_type = account_map[line_item['account_id']]
+                if account_type == "Expenditures" or account_type == "Revenues":
+                    amount = line_item['credit']
+                    if amount == "$0.00":
+                        amount = "-" + line_item['debit']
+                    account_name_arr = line_item['account_name'].split(':')
+                    account_name = account_name_arr[len(account_name_arr) - 1]
+                    list1.append([transaction['date'], account_type, account_name, amount])
     ## convert to dataframe
     df = pd.DataFrame(list1)
     df.columns = ['Date', 'Account Type', 'Account', 'Amount']
