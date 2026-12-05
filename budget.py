@@ -45,6 +45,8 @@
 ## import packages
 import pandas as pd
 import datetime as dt
+import matplotlib.pyplot as plt
+import re
 import seaborn as sns
 #from matplotlib import pyplot as plt
 #from matplotlib.backends.backend_pdf import PdfPages
@@ -54,6 +56,7 @@ import numpy as np
 import dataframe_image as dfi    # had to install with pip
 #import jellyfish
 import os
+from pathlib import Path
 import sys
 #import csv
 
@@ -99,10 +102,17 @@ print(start, end)
 interactive = True   # option used to determine function to be used for password
 
 #%%
-icon_refresh = True
+icon_refresh = False
 
 #%% [markdown]
 ## Read Data
+
+#%% 
+# READ MAP INTO `map` (DUPLICATES, IF ANY, IN `map_duplicates`)
+print()
+print("starting to read map.xlsx")
+map, map_duplicates = my.read_map()
+print(map[['InOrOut', 'L1', 'L2', 'Account']].head().to_string())
 
 #%% 
 # PULL INFO FROM ICON INTO `actual`
@@ -142,6 +152,23 @@ actual['Year'] = actual.Date.dt.year
 #print(actual.loc[actual.Account_Icon.str.contains('Birch')])
 #print(actual.loc[actual.Account_Icon.str.contains('Schermerhorn')])
 
+#%% [markdown]
+# Change select entries in ICON to something different
+
+# $100k donation to Fowler was marked as "Scholarship" funds in ICON
+# It is more appropriately Xbudget
+mask = (actual.Account_Icon=='6121 Camp Fowler Scholarships') & \
+       (actual.Date == pd.Timestamp('2025-12-11'))
+actual.loc[mask,'Account_Icon'] = '0000 Camp Fowler Leadership Fund'
+actual.loc[mask,'AccountNum'] = '0000'
+actual.loc[mask] 
+
+#%%
+checkit = False
+if checkit:
+    df = my.mapit(actual, map)
+    print(df.loc[df.Account_Icon == '0000 Camp Fowler Leadership Fund'])
+
 #%% 
 # READ BUDGET INFO FROM EXCEL INTO `budget`
 budget = pd.read_excel(os.path.join('input','budget.xlsx'))
@@ -151,11 +178,50 @@ budget['AccountNum'] = budget['Account'].str[:4]
 # rename Account to Account_budget
 budget = budget.rename(columns={'Account': 'Account_budget'})
 
+
+#%%
+# read draft budget
+draft1 = my.convert( file=os.path.join('input','budget_2027.xlsx'),
+                    sheet='Sheet1',
+                    year=2027,
+                    col_acct_budget_keep=[0,2,5],
+                    col_rename=['Year', 'Account_budget', 'Budget', 'AccountNum'])
+
+draft2 = my.convert( file=os.path.join('input','budget_2027_reorganized.xlsx'),
+                    sheet='Sheet1',
+                    year=2027,
+                    col_acct_budget_keep=[0,1,2],
+                    col_rename=['Year', 'Account_budget', 'Budget', 'AccountNum'])
+
+#%%
+print('Total draft1 budget =', draft1.Budget.sum())
+print('Total draft2 budget =', draft2.Budget.sum())
+
+#%%
+# compare dataframes
+diff = draft1.merge(draft2, how="outer", indicator=True)
+
+only_in_df1 = diff[diff["_merge"] == "left_only"]
+print('only in draft1')
+print(only_in_df1)
+
+only_in_df2 = diff[diff["_merge"] == "right_only"]
+print('only in draft2')
+print(only_in_df2)
+
+#%%
+#use draft2
+draft = draft2
+
+#%%
+budget = pd.concat([budget, draft], ignore_index=True)
+
 #%%
 # Collapse budget entries to 1 per account per year, if needed
 
 print('before collapse (example)')
 print(budget[budget.AccountNum=='4049'])
+
 # if budget has multiple entries per account in a given year (e.g., if additional approved later by Consistory)
 # then need to collapse to one entry per account so maps correctly later
 budget = budget.pivot_table(index=['Year','Account_budget','AccountNum'], 
@@ -164,26 +230,69 @@ budget = budget.pivot_table(index=['Year','Account_budget','AccountNum'],
 print('after collapse (example)')
 budget[budget.AccountNum=='4049']
 
-#%% 
-# READ MAP INTO `map` (DUPLICATES, IF ANY, IN `map_duplicates`)
-print()
-print("starting to read map.xlsx")
-map, map_duplicates = my.read_map()
-print(map[['InOrOut', 'L1', 'L2', 'Account']].head().to_string())
-
 ###############################################################################
 #%% [markdown]
 ## Apply map to `actual` and `budget`
 
 #%%
-# Apply map to actuals and budget
-actual, actual_missing = my.mapit(actual, map, fail_if_missing=True)
-budget, budget_missing = my.mapit(budget, map, fail_if_missing=True)
-#budget_missing
+# Apply map to actual and budget
+actual = my.mapit(actual, map)
+#%%
+mask = actual.L2 == 'NoMap'
+if sum(mask) > 0:
+    actual_missing = actual[mask].drop_duplicates(subset=['AccountNum','Account_Icon'])
+    print('WARNING: No assigment in map.xlsx for following account numbers in ICON:')
+    print('         Years with missing maping for 1 or more accounts:', my.unique(actual_missing.Year))
+    print('         Missing accounts:')
+    print(my.unique(actual_missing.Account_Icon))
+    actual_missing.to_csv(os.path.join('output','actual_missing.csv'), index=None)
+    input('No assignment in map.xlsx for some IconCMO account numbers. Press enter to exit this window')
+    # sys.exit()   # use this for a fatal error
+
+#%%
+budget = my.mapit(budget, map)
+mask = budget.L2 == 'NoMap'
+if sum(mask) > 0:
+    budget_missing = budget[mask]
+    print('WARNING: No assignment in map.xlsx for following account numbers in budget.xlsx')
+    print('         Years with missing maping for 1 or more accounts:', my.unique(budget_missing.Year))
+    print('         Missing accounts:')
+    print(my.unique(budget_missing.Account_budget))
+    input('No assinment in map.xlsx for some budget account numbers. Press enter to exit this window')
+    # sys.exit()
+
+#%%
+# #%%
+# actual, actual_missing, error = my.mapit(actual, map, fail_if_missing=True)
+# if error == 'fatal error':
+#     actual_missing = actual_missing.drop_duplicates(subset=['AccountNum','Account_Icon'])
+#     print('WARNING: No assigment in map.xlsx for following account numbers in ICON:')
+#     print(my.unique(actual_missing.AccountNum))
+#     actual_missing.to_csv(os.path.join('output','actual_missing.csv'), index=None)
+#     input('Press enter to exit this window')
+#     #sys.exit()
+
+# #%%
+# budget, budget_missing, error  = my.mapit(budget, map, fail_if_missing=True)
+# if error == 'fatal error':
+#     print('FATAL ERROR: No assignment in map.xlsx for following account numbers in budget.xlsx')
+#     print(my.unique(budget_missing.AccountNum))
+#     input('Press enter to exit this window')
+#     sys.exit()
+# #budget_missing
 
 ###############################################################################
 #%% [markdown]
-## Create `financials`` object for each year and write to output file
+## Create `financials` object for each year and write to output file
+
+
+#%%
+# # test
+# obj = my.financials(2016, actual, budget, map)
+# #modit(obj, target='Budget', levels=levels)
+# obj.L1          # correctly has NoMap
+# obj.L2
+# obj.Account     # missing NoMap
 
 #%%
 financials = []
@@ -214,6 +323,9 @@ inconsistencies.loc[inconsistencies.Similarity<0.7]
 #%% [markdown]
 ## Combine years for summary of actual amounts for eary years and 2026 budget
 def modit(obj, target='Amount', levels=['InOrOut','L1']):
+    # target = 'Amount' to use actual amount
+    #        = 'Budget' to use budget numbers
+    # breakpoint()
     if len(levels) == 2:
         df1 = obj.L1[levels+[target]].copy()
     elif len(levels) == 3:
@@ -226,27 +338,91 @@ def modit(obj, target='Amount', levels=['InOrOut','L1']):
         df1 = df1.rename(columns={target: 'Budget_'+str(obj.year)})
     return df1
 
-def compare_budget_2026(financials, levels=['InOrOut','L1']):
-    df = pd.merge(modit(financials[years.index(2019)], levels=levels), 
-                  modit(financials[years.index(2020)], levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2021)], levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2022)], levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2023)], levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2024)], levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2025)], levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2023)], target='Budget', levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2024)], target='Budget', levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2025)], target='Budget', levels=levels), how='outer')
-    df = pd.merge(df, modit(financials[years.index(2026)], target='Budget', levels=levels), how='outer')
-    df.to_csv(os.path.join('output','budget_summary.csv'), index=False)
+#%%
+def compare_budget(financials, levels=['InOrOut','L1'], file='none'):
+    df = modit(financials[0], levels=levels)
+    for i,obj in enumerate(financials):
+        print('year =', obj.year)
+        if i > 0:
+            # add actuals from year
+            if len(obj.L1) > 0:
+                df = pd.merge(df, modit(obj, target='Amount', levels=levels), how='outer')
+        if obj.year >= 2023:
+            # add budget from year
+            # 2023 is the earliest budget I have loaded
+            # if obj.year == 2027:
+            #     breakpoint()
+            df = pd.merge(df, modit(obj, target='Budget', levels=levels), how='outer')
+    if file != 'none':
+        df.to_csv(os.path.join('output',file), index=False)
     return df
 
 levels=['InOrOut','L1']
 levels=['InOrOut','L1','L2','Account']
-df = compare_budget_2026(financials, levels=levels)
+df = compare_budget(financials, levels=levels, file='compare_budget.csv')
 df
 
+#%%
+# Plot actual and budget vs time
+levels=['InOrOut','L1','L2']
+levels=['InOrOut','L1','L2','Account']
+df = compare_budget(financials, levels=levels, file='plotit.csv')
+df = df.fillna(0.)
+
+#%%
+# create plots
+
+# file to collect figures
+fmt = 'html'        # 'markdown' or 'html'
+fmt = 'markdown'    # these open and look good in google docs (no page breaks)
+if fmt == 'markdown':
+    out_path = Path("output/actual2budget_report.md")
+    # Overwrite existing output file at the start of the run
+    out_path.write_text("# Actual vs. Budget Figures\n\n", encoding="utf-8")
+else:
+    out_path = Path("output/actual2budget_report.html")
+out_path.parent.mkdir(parents=True, exist_ok=True)
+
+unique_pairs = df[["InOrOut", "L1"]].drop_duplicates()
+shared_xlim = my.get_year_range(df)
+for row in unique_pairs.itertuples(index=False):    # fig, ax = my.plot_actual_vs_budget(
+    #         df=df, in_or_out = row.InOrOut, L1=row.L1,
+    #         abs_value = True, ax=None, 
+    #         save_path = 'output/actual_budget_' + row.InOrOut + '_' + row.L1 + '.png',
+    #     )
+    # create path name and remove spaces (messes up markdown)
+    img_path = Path(f"output/actual2budget_{row.InOrOut}_{row.L1}.png")
+    img_path = img_path.with_name(re.sub(r"[^A-Za-z0-9._-]+", "_", img_path.name))
+    fig, ax = my.plot_actual_vs_budget(
+        df=df, in_or_out = row.InOrOut, L1=row.L1, L2_mode='combined',
+        xlim=shared_xlim,
+        abs_value = True, ax=None, 
+        save_path=str(img_path),
+    )
+    # my.append_figure_to_markdown(
+    #   md_path=out_path,
+    #   img_path=img_path,
+    #   heading=f"{row.InOrOut} — {row.L1}",
+    # )
+
+    my.append_figure_to_report(
+        out_path = out_path,
+        img_path = img_path,
+        heading  = f"{row.InOrOut} — {row.L1}",
+        alt_text = None,
+        embed_base64 = True,
+        fmt      = fmt,
+        title    = 'Actual Vs. Budget')
+
+    plt.show()
+
+#%%
+df.to_csv('output/actual2budget.csv', index=False)
+
 ###############################################################################
+###############################################################################
+###############################################################################
+
 # %% [markdown]
 ## Create separate dataframes for budget and comparison actuals
 budget = financials[years.index(startb.year)].budget
@@ -506,4 +682,5 @@ table_totals_summary.to_html('table_totals_summary.html', formatters=formatters)
 
 
 # %%
+
 

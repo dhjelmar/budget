@@ -50,7 +50,7 @@ def tableit(map, budget, actualb, actualc,
 
     # %%
     ## left join with mapit because pivot_table removed the mapping when applied to actualb and actualc
-    all, missing = mapit(all, map)
+    all = mapit(all, map)
     
     # %%
     ## select columns to keep

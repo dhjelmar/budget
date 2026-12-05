@@ -21,6 +21,9 @@ class financials():
         # map
         self.map = map
 
+        # add missing budget entries at time 0
+        self.actual = self.add_missing()
+
         # summarize at InOrOut
         self.InOrOut = self.pivot(levels=['InOrOut'])
 
@@ -33,10 +36,16 @@ class financials():
         # summarize at Account level
         self.Account = self.pivot(levels=['InOrOut', 'L1', 'L2', 'Account'])
 
-        # add missing budget entries at time 0
-        self.actual = self.add_missing()
+    def ytd(self):
+        '''
+        
+        '''
+
                 
     def pivot(self, levels):
+        # if len(levels)==2:
+        #     breakpoint()
+        #     print(self.actual.loc[self.actual.L1=='NoMap',['Date','Amount','L1']].head())
         actual_sum = self.actual.pivot_table(index=levels, 
                                 values=['Amount'], 
                                 aggfunc='sum').reset_index()
@@ -79,13 +88,23 @@ class financials():
         time0['Date'] = dt.date(self.year, 1, 1)
         time0 = time0[[  'Date', 'Account', 'Account_Icon', 'Amount', 'AccountNum']]
         actual = self.actual[['Date', 'Account', 'Account_Icon', 'Amount', 'AccountNum']].copy()
-        actual = pd.concat([time0, actual], axis=0)  # rbind; this changed type from Timestamp to datetime.date
+
+        # following threw a future warning
+        #   actual = pd.concat([time0, actual], axis=0)  # rbind; this changed type from Timestamp to datetime.date
+        # fixed with the following
+        frames = [df for df in [time0, actual] if not df.empty and not df.isna().all().all()]
+        actual = pd.concat(frames, axis=0, ignore_index=True) if frames else actual.iloc[0:0].copy()
+
+        # Keep date column consistent (choose one standard representation)
+        if "date_col" in actual.columns:
+            actual["date_col"] = pd.to_datetime(actual["date_col"])
+
         actual.index = range(len(actual))                 # renumber dataframe
 
         # concat messed up date format so following fixes it back to datetime.date
         actual['Date'] = pd.to_datetime(actual['Date']).dt.date
 
-        actual, missing = my.mapit(actual, self.map)
+        actual = my.mapit(actual, self.map)
 
         return actual
 

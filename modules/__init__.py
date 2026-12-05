@@ -1,3 +1,4 @@
+from modules.append_figure_to_report import append_figure_to_report
 from modules.financials import financials
 from modules.set_dates import set_dates
 from modules.read_map import read_map
@@ -17,6 +18,7 @@ from modules.dfplot_inout import dfplot_inout
 from modules.rmdir import rmdir
 from modules.category_plot import category_plot
 from modules.category_table import category_table
+from modules.convert import convert
 from modules.tableit import tableit
 from modules.inconsistent import inconsistent
 from modules.first import first
@@ -24,5 +26,7 @@ from modules.unique import unique
 from modules.plot_compare import plot_compare
 from modules.plot_compare import select
 from modules.plot_compare import xycumsum
+from modules.plot_actual_vs_budget import get_year_range
+from modules.plot_actual_vs_budget import plot_actual_vs_budget
 from modules.pdf import pdf
 #from modules.pdf_df import dataframe_to_pdf
